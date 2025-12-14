@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>给姥姥的连连看</title>
+    <style>
+        /* --- 1. 基础样式：大字体、柔和配色 --- */
+        body {
+            background-color: #FDF6E3; /* 护眼米色 */
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: sans-serif;
+            overflow: hidden; /* 禁止页面滚动 */
+        }
+
+        h1 {
+            color: #555;
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+
+        /* 顶部工具栏 */
+        .header {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 15px;
+        }
+
+        .btn {
+            background-color: #FF8C00;
+            color: white;
+            border: none;
+            padding: 10px 30px;
+            font-size: 20px;
+            border-radius: 50px;
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.2);
+            cursor: pointer;
+        }
+        
+        .btn:active { transform: scale(0.95); }
+
+        /* --- 2. 游戏棋盘区域 --- */
+        #game-container {
+            position: relative;
+            background-color: #fff;
+            padding: 10px;
+            border-radius: 15px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+
+        /* 网格布局 */
+        #grid {
+            display: grid;
+            /* 稍后在JS里动态设置行列 */
+            gap: 5px; 
+        }
+
+        /* 卡片样式 */
+        .cell {
+            width: 50px;  /* 在iPad上可以设更大，如 80px */
+            height: 50px;
+            background-color: #E0F7FA;
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 30px; /* 图标大小 */
+            cursor: pointer;
+            user-select: none;
+            transition: transform 0.1s, background-color 0.2s;
+        }
+
+        /* 选中状态 */
+        .cell.selected {
+            background-color: #FFEB3B;
+            border: 4px solid #F44336; /* 醒目的红框 */
+            transform: scale(1.1);
+            z-index: 10;
+        }
+
+        /* 消除后的空白格 */
+        .cell.empty {
+            background-color: transparent;
+            cursor: default;
+            border: none;
+        }
+        
+        /* 连线特效（可选，简单起见先不做连线动画，只做消除动画） */
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <button class="btn" onclick="initGame()">🔄 重来一局</button>
+    </div>
+
+    <div id="game-container">
+        <div id="grid"></div>
+    </div>
+
+    <script>
+        // --- 3. 游戏配置 ---
+        // 建议 iPad 设置：行8 x 列6 (48个格子) 或者 行10 x 列8
+        // 注意：行数 * 列数 必须是偶数！
+        const ROWS = 8;
+        const COLS = 6;
+        
+        // 这里的 Emoji 以后可以换成 <img src="...">
+        const ICONS = ['🍎', '🐶', '🐱', '🌸', '🌞', '🐟', '👵', '👶']; 
+        
+        let gridData = []; // 存放数据的二维数组
+        let selectedCell = null; // 当前选中的格子 {r, c, el}
+        let isLocked = false; // 防止消除动画时重复点击
+
+        const gridEl = document.getElementById('grid');
+
+        // --- 4. 初始化游戏 ---
+        function initGame() {
+            gridData = [];
+            gridEl.innerHTML = '';
+            selectedCell = null;
+            isLocked = false;
+
+            // 1. 准备成对的数据
+            let totalCells = ROWS * COLS;
+            let pairs = [];
+            for (let i = 0; i < totalCells / 2; i++) {
+                let iconIndex = i % ICONS.length;
+                pairs.push(ICONS[iconIndex]);
+                pairs.push(ICONS[iconIndex]);
+            }
+
+            // 2. 打乱顺序 (洗牌算法)
+            pairs.sort(() => Math.random() - 0.5);
+
+            // 3. 生成网格 DOM 和 数据矩阵
+            // 为了方便算法判断边界，我们在逻辑上可以认为周围有一圈“空气墙”，但这里简化处理
+            gridEl.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`;
+
+            let index = 0;
+            for (let r = 0; r < ROWS; r++) {
+                let rowData = [];
+                for (let c = 0; c < COLS; c++) {
+                    let content = pairs[index++];
+                    rowData.push(content);
+
+                    let cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.textContent = content;
+                    cell.dataset.r = r;
+                    cell.dataset.c = c;
+                    
+                    // 绑定点击事件
+                    cell.onclick = () => handleTap(r, c, cell);
+                    
+                    gridEl.appendChild(cell);
+                }
+                gridData.push(rowData);
+            }
+        }
+
+        // --- 5. 点击交互逻辑 ---
+        function handleTap(r, c, el) {
+            // 各种无效点击拦截
+            if (isLocked) return;
+            if (gridData[r][c] === null) return; // 点了空白处
+            if (selectedCell && selectedCell.r === r && selectedCell.c === c) {
+                // 如果点了自己，取消选中
+                el.classList.remove('selected');
+                selectedCell = null;
+                return;
+            }
+
+            // 播放点击音效（可选）
+            
+            // 选中第一个
+            if (!selectedCell) {
+                selectedCell = { r, c, el };
+                el.classList.add('selected');
+                return;
+            }
+
+            // 选中第二个，开始判断
+            let targetCell = { r, c, el };
+            
+            // 1. 检查图案是否一样
+            if (gridData[selectedCell.r][selectedCell.c] !== gridData[r][c]) {
+                // 不一样：换个选中目标
+                selectedCell.el.classList.remove('selected');
+                selectedCell = targetCell;
+                targetCell.el.classList.add('selected');
+                return;
+            }
+
+            // 2. 检查是否可连接 (核心算法)
+            if (canConnect(selectedCell, targetCell)) {
+                // 成功！
+                isLocked = true;
+                // 稍作延迟，展示一下“被选中”的状态，给老人反应时间
+                setTimeout(() => {
+                    eliminate(selectedCell, targetCell);
+                    isLocked = false;
+                    selectedCell = null;
+                    checkWin(); // 检查是否赢了
+                }, 300);
+            } else {
+                // 失败：抖动一下提示不行（这里简化为换选中目标）
+                selectedCell.el.classList.remove('selected');
+                selectedCell = targetCell;
+                targetCell.el.classList.add('selected');
+            }
+        }
+
+        // --- 6. 核心算法：判断两点是否可连 (0-2个拐点) ---
+        function canConnect(p1, p2) {
+            // 注意：p1 和 p2 是对象 {r, c}
+            
+            // 情况A：直线相连 (0拐点)
+            if (checkLine(p1, p2)) return true;
+
+            // 情况B：一个拐点 (L型)
+            // 寻找拐点C。C必须是空的，且 A-C 和 C-B 都是直线
+            // 拐点可能是 (p1.r, p2.c) 或者 (p2.r, p1.c)
+            if (checkOneCorner(p1, p2)) return true;
+
+            // 情况C：两个拐点 (Z型/U型)
+            // 这是一个遍历过程：从 p1 射出一条直线扫描所有空位 C，看 C 能不能和 p2 进行“一个拐点”的连接
+            if (checkTwoCorners(p1, p2)) return true;
+
+            return false;
+        }
+
+        // 基础检测：两点间是否有障碍物 (同行或同列)
+        function checkLine(p1, p2) {
+            if (p1.r === p2.r) { // 同行
+                let min = Math.min(p1.c, p2.c);
+                let max = Math.max(p1.c, p2.c);
+                for (let c = min + 1; c < max; c++) {
+                    if (gridData[p1.r][c] !== null) return false; // 有障碍
+                }
+                return true;
+            } else if (p1.c === p2.c) { // 同列
+                let min = Math.min(p1.r, p2.r);
+                let max = Math.max(p1.r, p2.r);
+                for (let r = min + 1; r < max; r++) {
+                    if (gridData[r][p1.c] !== null) return false; // 有障碍
+                }
+                return true;
+            }
+            return false;
+        }
+
+        function checkOneCorner(p1, p2) {
+            // 拐点1: (p1.r, p2.c)
+            let c1 = { r: p1.r, c: p2.c };
+            if (gridData[c1.r][c1.c] === null) { // 拐点必须为空
+                if (checkLine(p1, c1) && checkLine(c1, p2)) return true;
+            }
+            
+            // 拐点2: (p2.r, p1.c)
+            let c2 = { r: p2.r, c: p1.c };
+            if (gridData[c2.r][c2.c] === null) {
+                if (checkLine(p1, c2) && checkLine(c2, p2)) return true;
+            }
+            return false;
+        }
+
+        function checkTwoCorners(p1, p2) {
+            // 往四个方向扫描 p1 能直线到达的所有空位
+            // 简化逻辑：我们只扫描 p1 所在的整行和整列
+            
+            // 1. 扫描 p1 的横向 (Row)
+            for (let c = 0; c < COLS; c++) {
+                if (c === p1.c) continue;
+                let temp = { r: p1.r, c: c };
+                // 如果 temp 是空的，或者 temp 就是 p2 (虽然后者不可能，因为有前面逻辑)
+                // 关键：p1 到 temp 必须通，且 temp 到 p2 可以通过“一拐”连通
+                if (gridData[temp.r][temp.c] === null && checkLine(p1, temp)) {
+                    if (checkOneCorner(temp, p2)) return true;
+                }
+            }
+
+            // 2. 扫描 p1 的纵向 (Col)
+            for (let r = 0; r < ROWS; r++) {
+                if (r === p1.r) continue;
+                let temp = { r: r, c: p1.c };
+                if (gridData[temp.r][temp.c] === null && checkLine(p1, temp)) {
+                    if (checkOneCorner(temp, p2)) return true;
+                }
+            }
+            
+            // 这是一个简化的 TwoCorners，实际上完美的连连看允许走出边界
+            // 如果要支持走出边界（比如从最左边绕到下面），逻辑会更复杂
+            // 对于老人的版本，这个“盒内连线”逻辑足够玩了。
+            
+            return false;
+        }
+
+        // --- 7. 消除处理 ---
+        function eliminate(p1, p2) {
+            // 数据层置空
+            gridData[p1.r][p1.c] = null;
+            gridData[p2.r][p2.c] = null;
+
+            // 视觉层变透明
+            p1.el.textContent = '';
+            p1.el.className = 'cell empty';
+            p1.el.onclick = null; // 移除点击事件
+
+            p2.el.textContent = '';
+            p2.el.className = 'cell empty';
+            p2.el.onclick = null;
+        }
+
+        function checkWin() {
+            // 检查是否还有剩余方块
+            let hasItem = false;
+            for(let r=0; r<ROWS; r++){
+                for(let c=0; c<COLS; c++){
+                    if(gridData[r][c] !== null) hasItem = true;
+                }
+            }
+            if(!hasItem) {
+                setTimeout(() => alert("👵 姥姥太棒了！全部消完啦！🎉"), 100);
+            }
+        }
+
+        // 启动！
+        initGame();
+
+    </script>
+</body>
+</html>
